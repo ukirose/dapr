@@ -81,8 +81,9 @@ func IsResultForOtherExecution(err error) bool {
 
 // defaultSchedulingDurableWindow bounds how long a completion may keep being
 // refused while its scheduling is still committing. It is sized to the state
-// commit timeout: past that the save has either landed or failed, so a
-// completion still refused is not merely ahead of its row.
+// commit timeout: past that the save has either landed or failed. A result in
+// a reminder is refused for InflightCacheTTL longer, as a turn that runs again
+// may still save its scheduling.
 const defaultSchedulingDurableWindow = 30 * time.Second
 
 // SchedulingDurableWindow resolves that bound once per process. The env
