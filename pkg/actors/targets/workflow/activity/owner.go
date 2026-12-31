@@ -34,7 +34,7 @@ import (
 // this long so cron retries that arrive after the owner has finished (or are
 // still in flight when the owner finishes) become followers and ack SUCCESS
 // without dispatching a duplicate WorkItem to the SDK. The orchestrator refuses
-// a reminder-borne result of an unsaved generation for this long too.
+// a reminder-borne result of an unsaved turn for this long too.
 const InflightCacheTTL = common.DefaultInflightCacheTTL
 
 // execution is one activity execution in flight: the WorkItem handed to the
