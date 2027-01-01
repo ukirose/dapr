@@ -39,7 +39,7 @@ import (
 // history before it sends them. The saved history is then the record of what
 // is owed: the janitor reminder sends a saved activity that has no result.
 
-const saveFirstDefault = "false"
+const saveFirstDefault = "true"
 
 var saveFirstFromEnv = sync.OnceValue(func() bool {
 	return strings.IsTruthy(cmp.Or(os.Getenv("DAPR_WORKFLOW_TEST_SAVE_FIRST"), saveFirstDefault))
