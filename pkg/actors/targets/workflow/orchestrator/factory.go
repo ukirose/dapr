@@ -135,6 +135,9 @@ type factory struct {
 	wakeCancel context.CancelFunc
 	wakeWG     sync.WaitGroup
 
+	// saveFirst has turns save before they send (see savefirst.go).
+	saveFirst bool
+
 	// In-place drive retry schedule; nil selects the default jittered
 	// schedule. A field only so unit tests can compress it per factory.
 	driveRetryBackoffs []time.Duration
@@ -217,6 +220,7 @@ func New(ctx context.Context, opts Options) (targets.Factory, error) {
 		scheduler:              opts.Scheduler,
 		deactivateCh:           deactivateCh,
 		fastPath:               opts.FastPath,
+		saveFirst:              saveFirstFromEnv(),
 		fallback:               opts.Fallback,
 		priority:               opts.Priority,
 		reaperScanInterval:     reaperScanInterval,
@@ -249,6 +253,10 @@ func New(ctx context.Context, opts Options) (targets.Factory, error) {
 		f.reapIdle(ctx)
 	})
 
+	f.bgWG.Go(func() {
+		logTurnStats(ctx, f.saveFirst)
+	})
+
 	return f, nil
 }
 
@@ -272,6 +280,7 @@ func (f *factory) initOrchestrator(o any, actorID string) *orchestrator {
 
 	or.janitorAsserted.Store(false)
 	or.janitorRedispatched = nil
+	or.dispatchInDoubt = true
 	or.driveRunning.Store(false)
 	or.driveNotify = make(chan struct{}, 1)
 	or.lock.Init()

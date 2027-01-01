@@ -103,6 +103,11 @@ func (o *orchestrator) runWorkflow(ctx context.Context, reminder *actorapi.Remin
 	}
 
 	state, emptyDone, emptyCompleted, emptyErr := o.handleEmptyInbox(ctx, reminder, state, fresh)
+	if state != nil && emptyErr == nil {
+		if err = o.settleDispatchInDoubt(ctx, state); err != nil {
+			return todo.RunCompletedFalse, err
+		}
+	}
 	if emptyDone {
 		return emptyCompleted, emptyErr
 	}
@@ -459,11 +464,24 @@ func (o *orchestrator) runWorkflow(ctx context.Context, reminder *actorapi.Remin
 			elideActivityReminder = false
 		}
 	}
-	activityResult := o.callActivities(ctx, pendingTasks, state, rs, wi.OutgoingHistory, elideActivityReminder)
-	createResult := o.messages.CallCreateWorkflowStateMessage(ctx, createWorkflows, rs.GetNewEvents())
+	saveFirst := o.savesFirst(rs, pendingTasks, createWorkflows, elideActivityReminder)
+	var activityResult, createResult messages.DispatchResult
+	switch {
+	case saveFirst:
+		stats.saveFirst.Add(1)
+		activityResult.Err = o.activitiesOversize(ctx, pendingTasks, rs, wi.OutgoingHistory, workflowName)
+	case len(pendingTasks)+len(createWorkflows) > 0:
+		stats.sendFirst.Add(1)
+		if o.unsavedSince.IsZero() {
+			o.unsavedSince = time.Now()
+		}
+		activityResult = o.callActivities(ctx, pendingTasks, state, rs, wi.OutgoingHistory, elideActivityReminder)
+		createResult = o.messages.CallCreateWorkflowStateMessage(ctx, createWorkflows, rs.GetNewEvents())
+	}
 
 	dispatchErr := errors.Join(activityResult.Err, createResult.Err)
 	if dispatchErr != nil {
+		stats.dispatchErrors.Add(1)
 		if errors.Is(dispatchErr, errPayloadSizeExceeded) {
 			return todo.RunCompletedFalse, o.stallWorkflow(ctx, state, rs, durable,
 				protos.StalledReason_PAYLOAD_SIZE_EXCEEDED, dispatchErr.Error())
@@ -493,14 +511,22 @@ func (o *orchestrator) runWorkflow(ctx context.Context, reminder *actorapi.Remin
 		state.SetParentNotifyPending(true)
 	}
 
+	if saveFirst {
+		// Before the save: it can land although its answer is lost.
+		o.dispatchInDoubt = true
+	}
 	if err = holdOrFailTurnSaveForTest(ctx); err != nil {
+		stats.saveErrors.Add(1)
 		return todo.RunCompletedFalse, err
 	}
+	saveStart := time.Now()
 	err = o.signAndSaveTurn(ctx, state, durable)
 	cacheSettled = true
 	if err != nil {
+		stats.saveErrors.Add(1)
 		return todo.RunCompletedFalse, err
 	}
+	stats.save.add(time.Since(saveStart))
 	// The turn's single Multi is durable: folded completions are now in
 	// history and their senders are acked (see the deferred fold handling).
 	foldedCommitted = true
@@ -521,6 +547,12 @@ func (o *orchestrator) runWorkflow(ctx context.Context, reminder *actorapi.Remin
 		if runtimestate.IsCompleted(rs) {
 			diagnoseStatus = executionStatusForRuntimeStatus(rstatus)
 			wfExecutionElapsedTime = o.calculateWorkflowExecutionLatency(state)
+		}
+	}
+
+	if saveFirst {
+		if err = o.dispatchSaved(ctx, pendingTasks, state, rs, wi.OutgoingHistory, elideActivityReminder); err != nil {
+			return todo.RunCompletedFalse, err
 		}
 	}
 

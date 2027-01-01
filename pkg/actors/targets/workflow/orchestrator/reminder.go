@@ -188,8 +188,10 @@ func (o *orchestrator) ensureJanitor(ctx context.Context, state *wfenginestate.S
 
 	err := o.createJanitor(ctx, state, time.Now().Add(janitorPeriod()))
 	if err != nil {
+		stats.janitorErrors.Add(1)
 		return err
 	}
+	stats.janitors.Add(1)
 
 	o.janitorAsserted.Store(true)
 	return nil

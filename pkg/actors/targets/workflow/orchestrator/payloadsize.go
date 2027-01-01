@@ -40,6 +40,10 @@ const (
 	payloadStallDenominator = 100
 )
 
+func (o *orchestrator) payloadStallThreshold() int {
+	return (o.maxRequestBodySize * payloadStallNumerator) / payloadStallDenominator
+}
+
 // workflowPayloadOversize reports whether the WorkflowRequest the executor
 // will build for this run would exceed the gRPC stream's send threshold.
 // folded carries the fold-held completions taken into this turn: they ride
@@ -65,8 +69,7 @@ func (o *orchestrator) workflowPayloadOversize(ctx context.Context, state *wfeng
 
 	diag.DefaultWorkflowMonitoring.WorkflowPayloadSizeRatio(ctx, workflowName, float64(size)/float64(o.maxRequestBodySize))
 
-	threshold := (o.maxRequestBodySize * payloadStallNumerator) / payloadStallDenominator
-	if size <= threshold {
+	if size <= o.payloadStallThreshold() {
 		return 0, "", false
 	}
 
@@ -91,8 +94,7 @@ func (o *orchestrator) activityPayloadOversize(ctx context.Context, payload prot
 
 	diag.DefaultWorkflowMonitoring.ActivityPayloadSizeRatio(ctx, workflowName, ts.GetName(), float64(size)/float64(o.maxRequestBodySize))
 
-	threshold := (o.maxRequestBodySize * payloadStallNumerator) / payloadStallDenominator
-	if size <= threshold {
+	if size <= o.payloadStallThreshold() {
 		return nil
 	}
 

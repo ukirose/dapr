@@ -96,15 +96,10 @@ func (o *orchestrator) callActivity(ctx context.Context, e *backend.HistoryEvent
 		return nil
 	}
 
-	// Only wrap in the ActivityInvocation envelope when there is propagated history to carry.
-	var payload proto.Message = e
 	if ph != nil {
 		o.warnUnsignedPropagation(fmt.Sprintf("activity '%s::%d'", ts.GetName(), e.GetEventId()))
-		payload = &protos.ActivityInvocation{
-			HistoryEvent:      e,
-			PropagatedHistory: ph,
-		}
 	}
+	payload := activityPayload(e, ph)
 
 	if err := o.activityPayloadOversize(ctx, payload, e, workflowName); err != nil {
 		return err
@@ -176,6 +171,18 @@ func (o *orchestrator) callActivity(ctx context.Context, e *backend.HistoryEvent
 	}
 
 	return nil
+}
+
+// activityPayload is what a dispatch of e sends. It is only wrapped in the
+// ActivityInvocation envelope when there is propagated history to carry.
+func activityPayload(e *backend.HistoryEvent, ph *protos.PropagatedHistory) proto.Message {
+	if ph == nil {
+		return e
+	}
+	return &protos.ActivityInvocation{
+		HistoryEvent:      e,
+		PropagatedHistory: ph,
+	}
 }
 
 // failActivityACL creates a TaskFailed event on the parent orchestrator when

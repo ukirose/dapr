@@ -71,6 +71,14 @@ type orchestrator struct {
 	// janitorAsserted tracks whether the per-instance janitor backstop
 	// reminder was ensured this actor residency (WorkflowsFastPath).
 	janitorAsserted atomic.Bool
+	// dispatchInDoubt is set while this actor cannot tell whether every
+	// activity in the saved history was sent: from its creation, and from just
+	// before a turn that saves first saves until every send was accepted (see
+	// savefirst.go). Guarded by the actor turn lock.
+	dispatchInDoubt bool
+	// unsavedSince is the first send of a turn that no save has covered yet,
+	// over every turn that ran again. Only for stats, same guard.
+	unsavedSince time.Time
 	// Drive-loop state (see wake.go localDrive/driveLoop): driveNotify is a
 	// buffered-1 coalescing notification channel, driveRunning guards the
 	// single loop, driveName carries the reminder name of the latest wake.

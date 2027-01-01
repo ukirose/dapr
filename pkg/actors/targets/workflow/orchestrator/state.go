@@ -207,6 +207,10 @@ func (o *orchestrator) signAndSaveTurn(ctx context.Context, state *wfenginestate
 		o.invalidateCachedState()
 		return err
 	}
+	if turn != nil && !o.unsavedSince.IsZero() {
+		stats.unsaved.add(time.Since(o.unsavedSince))
+		o.unsavedSince = time.Time{}
+	}
 	return nil
 }
 
@@ -361,6 +365,7 @@ func (o *orchestrator) loadStateForCreate(ctx context.Context) (*wfenginestate.S
 func (o *orchestrator) resetForPurgedInstance() {
 	o.activityResultAwaited.Store(false)
 	o.janitorAsserted.Store(false)
+	o.dispatchInDoubt = true
 	o.janitorRedispatched = nil
 	o.janitorEscalated = nil
 	// Completions held for the purged instance would be taken by the new
